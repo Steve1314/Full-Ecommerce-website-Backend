@@ -1,0 +1,4 @@
+mongod --dbpath "C:\data\db" --replSet rs0
+
+
+then open mongosh shell

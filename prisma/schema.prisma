@@ -1,0 +1,574 @@
+// ==========================================================
+//  PRISMA SCHEMA for E-COMMERCE (MongoDB)
+// ==========================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================================
+// ENUMS
+// ==========================================================
+
+enum Role {
+  ADMIN
+  VENDOR
+  CUSTOMER
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum ShipmentStatus {
+  CREATED
+  PICKED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  RETURNED
+  CANCELLED
+}
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  RECEIVED
+  REFUNDED
+}
+
+enum CouponType {
+  PERCENT
+  FIXED
+}
+
+enum Channel {
+  EMAIL
+  SMS
+  PUSH
+  SYSTEM
+}
+
+enum TargetType {
+  USER
+  VENDOR
+  ADMIN
+}
+
+// ==========================================================
+// USER MANAGEMENT
+// ==========================================================
+
+model User {
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  email             String    @unique
+  password          String
+  role              Role      @default(CUSTOMER)
+  phone             String?   @unique
+  avatar            String?
+  gender            String?
+  dob               DateTime?
+  loyaltyPoints     Int       @default(0)
+  isEmailVerified   Boolean   @default(false)
+  isPhoneVerified   Boolean   @default(false)
+  preferredLanguage String?   @default("en-IN")
+  preferredCurrency String?   @default("INR")
+
+  wishlistCount Int @default(0)
+  cartCount     Int @default(0)
+
+  // Optional UX/analytics
+  lastLoginAt  DateTime?
+  loginCount   Int       @default(0)
+  deviceTokens String[]
+  status       String?   @default("active")
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  reviewVotes       ReviewVote[]
+  couponRedemptions CouponRedemption[]
+  returnRequests    ReturnRequest[]
+
+  // Relations
+  vendor         Vendor?
+  orders         Order[]
+  addresses      Address[]
+  wishlist       Wishlist[]
+  cartItems      CartItem[]
+  recentlyViewed RecentlyViewed[]
+  reviews        Review[]
+  notifications  Notification[]
+
+  @@map("users")
+}
+
+model Wishlist {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String   @db.ObjectId
+  productId String   @db.ObjectId
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId])
+}
+
+model CartItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String   @db.ObjectId
+  productId String   @db.ObjectId
+  variantId String?  @db.ObjectId
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId, variantId])
+  @@index([userId])
+}
+
+model RecentlyViewed {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String   @db.ObjectId
+  productId String   @db.ObjectId
+  viewedAt  DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ==========================================================
+// VENDOR MANAGEMENT
+// ==========================================================
+
+model Vendor {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  storeName String
+  category  String?
+  address   String?
+  city      String?
+  state     String?
+  pincode   String?
+  website   String?
+  userId    String  @unique @db.ObjectId
+  user      User    @relation(fields: [userId], references: [id])
+
+  kyc       KYC?
+  profile   VendorProfile?
+  payouts   Payout[]
+  products  Product[]
+  shipments Shipment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storeName])
+}
+
+model KYC {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  vendorId    String    @unique @db.ObjectId
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+  gstNumber   String?
+  panNumber   String?
+  accountName String?
+  bankAccount String?
+  ifsc        String?
+  upi         String?
+  documents   String[]
+  verified    Boolean   @default(false)
+  submittedAt DateTime  @default(now())
+  verifiedAt  DateTime?
+}
+
+model VendorProfile {
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  vendorId    String  @unique @db.ObjectId
+  vendor      Vendor  @relation(fields: [vendorId], references: [id])
+  description String?
+  address     String?
+  logo        String?
+  banner      String?
+  socialLinks Json?
+  rating      Float?  @default(0)
+}
+
+// ==========================================================
+// PRODUCT CATALOG
+// ==========================================================
+
+model Product {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  title          String
+  brand          String?
+  model          String?
+  price          Float
+  mrp            Float?
+  discountPct    Float?
+  inStock        Boolean  @default(true)
+  stockQty       Int?     @default(0)
+  rating         Float?   @default(0)
+  status         String   @default("Draft")
+  descriptionRaw Json?
+  highlights     String[]
+  images         String[]
+  specs          Json?
+  shipping       Json?
+  returnPolicy   Json?
+  seo            Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  vendorId String? @db.ObjectId
+  vendor   Vendor? @relation(fields: [vendorId], references: [id])
+
+  categoryId    String?      @db.ObjectId
+  subCategoryId String?      @db.ObjectId
+  category      Category?    @relation(fields: [categoryId], references: [id])
+  subCategory   SubCategory? @relation(fields: [subCategoryId], references: [id])
+
+  variants   ProductVariant[]
+  orderItems OrderItem[]
+  reviews    Review[]
+  movements  InventoryMovement[] // <- normalized name
+
+  @@index([title])
+  @@index([categoryId])
+  @@index([vendorId])
+}
+
+model ProductVariant {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId  String   @db.ObjectId
+  product    Product  @relation(fields: [productId], references: [id])
+  sku        String   @unique
+  barcode    String?
+  attributes Json?
+  price      Float?
+  mrp        Float?
+  images     String[]
+  stockQty   Int      @default(0)
+  inStock    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  movements InventoryMovement[]
+
+  @@index([productId])
+}
+
+model InventoryMovement {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId String?  @db.ObjectId
+  variantId String?  @db.ObjectId
+  quantity  Int
+  reason    String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  product Product?        @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
+}
+
+model Category {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  slug        String   @unique
+  description String?
+  image       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subCategories SubCategory[]
+  products      Product[]
+}
+
+model SubCategory {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  slug        String   @unique
+  description String?
+  image       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  categoryId String    @db.ObjectId
+  category   Category  @relation(fields: [categoryId], references: [id])
+  products   Product[]
+
+  @@index([categoryId])
+}
+
+// ==========================================================
+// REVIEWS
+// ==========================================================
+
+model Review {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId String   @db.ObjectId
+  product   Product  @relation(fields: [productId], references: [id])
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  rating    Int
+  title     String?
+  content   String?
+  images    String[]
+  helpful   Int      @default(0)
+  status    String   @default("APPROVED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  votes ReviewVote[]
+
+  @@unique([productId, userId])
+  @@index([productId])
+}
+
+model ReviewVote {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  reviewId  String   @db.ObjectId
+  userId    String   @db.ObjectId
+  helpful   Boolean
+  createdAt DateTime @default(now())
+
+  review Review @relation(fields: [reviewId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([reviewId, userId])
+}
+
+// ==========================================================
+// COUPONS / PROMOTIONS
+// ==========================================================
+
+model Coupon {
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
+  code         String     @unique
+  type         CouponType
+  value        Float
+  minPurchase  Float?
+  maxDiscount  Float?
+  usageLimit   Int?
+  perUserLimit Int?
+  startsAt     DateTime?
+  endsAt       DateTime?
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  redemptions CouponRedemption[]
+}
+
+model CouponRedemption {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  couponId  String   @db.ObjectId
+  userId    String   @db.ObjectId
+  orderId   String?  @db.ObjectId
+  createdAt DateTime @default(now())
+
+  coupon Coupon @relation(fields: [couponId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+  order  Order? @relation(fields: [orderId], references: [id])
+
+  @@index([couponId])
+  @@index([userId])
+}
+
+// ==========================================================
+// ORDERS / SHIPMENTS / RETURNS
+// ==========================================================
+
+model Order {
+  id          String      @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String      @db.ObjectId
+  user        User        @relation(fields: [userId], references: [id])
+  status      OrderStatus @default(PENDING)
+  items       OrderItem[]
+  totalAmount Float
+  discount    Float?      @default(0)
+  payment     Payment?
+  addressId   String?     @db.ObjectId
+  address     Address?    @relation("OrderAddress", fields: [addressId], references: [id])
+  shipment    Shipment?
+  couponCode  String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  returns ReturnRequest[]
+
+  CouponRedemption CouponRedemption[]
+
+  @@index([userId])
+}
+
+model OrderItem {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  orderId   String  @db.ObjectId
+  productId String  @db.ObjectId
+  quantity  Int
+  price     Float
+  variantId String? @db.ObjectId
+
+  product      Product         @relation(fields: [productId], references: [id])
+  order        Order           @relation(fields: [orderId], references: [id])
+  returns      ReturnRequest[]
+  ShipmentItem ShipmentItem[]
+
+  @@index([orderId])
+}
+
+model Payment {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  orderId       String   @unique @db.ObjectId
+  order         Order    @relation(fields: [orderId], references: [id])
+  amount        Float
+  method        String
+  status        String
+  transactionId String?
+  meta          Json?
+  createdAt     DateTime @default(now())
+}
+
+model Shipment {
+  id             String         @id @default(auto()) @map("_id") @db.ObjectId
+  orderId        String         @unique @db.ObjectId
+  order          Order          @relation(fields: [orderId], references: [id])
+  vendorId       String?        @db.ObjectId
+  vendor         Vendor?        @relation(fields: [vendorId], references: [id])
+  carrier        String?
+  trackingNumber String?
+  status         ShipmentStatus @default(CREATED)
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  meta           Json?
+  createdAt      DateTime       @default(now())
+
+  items ShipmentItem[]
+}
+
+model ShipmentItem {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  shipmentId  String @db.ObjectId
+  orderItemId String @db.ObjectId
+  quantity    Int
+
+  shipment  Shipment  @relation(fields: [shipmentId], references: [id])
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+
+  @@index([shipmentId])
+  @@index([orderItemId])
+}
+
+model ReturnRequest {
+  id           String       @id @default(auto()) @map("_id") @db.ObjectId
+  orderId      String       @db.ObjectId
+  orderItemId  String       @db.ObjectId
+  userId       String       @db.ObjectId
+  reason       String
+  status       ReturnStatus @default(REQUESTED)
+  refundAmount Float?       @default(0)
+  images       String[]
+  notes        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  order     Order     @relation(fields: [orderId], references: [id])
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([orderId])
+  @@index([userId])
+}
+
+// ==========================================================
+// PAYOUTS (VENDOR FINANCE)
+// ==========================================================
+
+model Payout {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  vendorId  String   @db.ObjectId
+  vendor    Vendor   @relation(fields: [vendorId], references: [id])
+  amount    Float
+  status    String   @default("Pending")
+  method    String?
+  period    String?
+  createdAt DateTime @default(now())
+
+  @@index([vendorId])
+}
+
+// ==========================================================
+// ADDRESSES
+// ==========================================================
+
+model Address {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String  @db.ObjectId
+  user      User    @relation(fields: [userId], references: [id])
+  name      String
+  phone     String
+  line1     String
+  line2     String?
+  city      String
+  state     String
+  pincode   String
+  country   String
+  isDefault Boolean @default(false)
+  orders    Order[] @relation("OrderAddress")
+
+  @@index([userId])
+}
+
+// ==========================================================
+// NOTIFICATIONS & SETTINGS
+// ==========================================================
+
+model Notification {
+  id         String     @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String?    @db.ObjectId
+  user       User?      @relation(fields: [userId], references: [id])
+  targetType TargetType
+  channel    Channel
+  title      String
+  message    String
+  payload    Json?
+  readAt     DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([userId])
+}
+
+model Setting {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================================
+// ANALYTICS
+// ==========================================================
+
+model EventLog {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String?  @db.ObjectId
+  type      String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([type])
+}
